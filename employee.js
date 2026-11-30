@@ -171,6 +171,151 @@ async function loadOvertime() {
 }
 
 // =====================================
+// MY ANNUAL LEAVE
+// =====================================
+
+let leaveData = null;
+let leaveVisible = 5;
+
+function displayLeave() {
+  const container = $("myLeave");
+  if (!container || !leaveData) return;
+
+  const d = leaveData;
+
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+
+  const get = type => parts.find(p => p.type === type).value;
+  const today = `${get("year")}-${get("month")}-${get("day")}`;
+
+  const records = d.records || [];
+
+  const upcoming = records
+    .filter(r => r.leave_date >= today)
+    .sort((a, b) => a.leave_date.localeCompare(b.leave_date));
+
+  const previous = records
+    .filter(r => r.leave_date < today)
+    .sort((a, b) => b.leave_date.localeCompare(a.leave_date));
+
+  const leaveRow = r => `
+    <div style="border:1px solid #ddd;border-radius:8px;padding:10px;margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;gap:10px;">
+        <strong>${escapeHtml(formatDate(r.leave_date))}</strong>
+        <span>
+          ${Number(r.leave_amount) === 0.5
+            ? "Half day"
+            : "Full day"}
+        </span>
+      </div>
+    </div>
+  `;
+
+  container.innerHTML = `
+    <h3>Holiday allowance - ${escapeHtml(d.year)}</h3>
+
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center;margin:15px 0;">
+
+      <div style="border:1px solid #ddd;border-radius:8px;padding:10px;">
+        <div class="muted">Entitlement</div>
+        <div style="font-size:24px;font-weight:bold;">
+          ${Number(d.entitlement)}
+        </div>
+        <div class="muted">days</div>
+      </div>
+
+      <div style="border:1px solid #ddd;border-radius:8px;padding:10px;">
+        <div class="muted">Used / booked</div>
+        <div style="font-size:24px;font-weight:bold;">
+          ${Number(d.taken)}
+        </div>
+        <div class="muted">days</div>
+      </div>
+
+      <div style="border:1px solid #ddd;border-radius:8px;padding:10px;">
+        <div class="muted">Remaining</div>
+        <div style="font-size:24px;font-weight:bold;color:${Number(d.remaining) < 0 ? "#c0392b" : "#218447"};">
+          ${Number(d.remaining)}
+        </div>
+        <div class="muted">days</div>
+      </div>
+
+    </div>
+
+    <h3>Upcoming annual leave</h3>
+
+    ${upcoming.length
+      ? upcoming.map(leaveRow).join("")
+      : '<p class="muted">No upcoming annual leave booked.</p>'}
+
+    <h3>Previous annual leave</h3>
+
+    ${previous.length
+      ? previous.slice(0, leaveVisible).map(leaveRow).join("")
+      : '<p class="muted">No previous annual leave recorded.</p>'}
+  `;
+
+  if (previous.length > 5) {
+    const count = document.createElement("p");
+    count.className = "muted";
+    count.textContent =
+      `Showing ${Math.min(leaveVisible, previous.length)} of ${previous.length} previous entries`;
+
+    container.appendChild(count);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    if (leaveVisible < previous.length) {
+      const more = document.createElement("button");
+      more.className = "btn secondary";
+      more.textContent = "Show more";
+
+      more.onclick = () => {
+        leaveVisible += 5;
+        displayLeave();
+      };
+
+      actions.appendChild(more);
+    }
+
+    if (leaveVisible > 5) {
+      const less = document.createElement("button");
+      less.className = "btn secondary";
+      less.textContent = "Show less";
+
+      less.onclick = () => {
+        leaveVisible = 5;
+        displayLeave();
+      };
+
+      actions.appendChild(less);
+    }
+
+    container.appendChild(actions);
+  }
+}
+
+async function loadLeave() {
+  const container = $("myLeave");
+  if (!container) return;
+
+  try {
+    leaveData = await api("/api/employee/leave");
+    displayLeave();
+
+  } catch (error) {
+    container.textContent = "Could not load annual leave.";
+  }
+}
+
+   
+// =====================================
 // LOAD EMPLOYEE INFORMATION
 // =====================================
 
@@ -211,7 +356,7 @@ async function load() {
       : "No events yet today.";
 
     await loadOvertime();
-
+    await loadLeave();
   } catch (error) {
     if (error.status === 401) {
       localStorage.removeItem("dpawson_device_token");
