@@ -337,6 +337,54 @@ app.get('/api/employee/overtime',async(req,res)=>{
     res.status(500).json({error:'Could not load overtime history'});
   }
 });
+
+// Employee annual leave balance and history
+app.get('/api/employee/leave',async(req,res)=>{
+  try{
+    const e=await emp(req);
+
+    if(!e){
+      return res.status(401).json({
+        error:'This phone is not paired'
+      });
+    }
+
+    const year=new Date().getFullYear();
+
+    const r=await q(`
+      SELECT
+        leave_date::text AS leave_date,
+        leave_amount,
+        minutes_credit
+      FROM leave_records
+      WHERE employee_id=$1
+        AND EXTRACT(YEAR FROM leave_date)=$2
+      ORDER BY leave_date DESC
+    `,[e.id,year]);
+
+    const entitlement=Number(e.holiday_entitlement_days||0);
+
+    const taken=r.rows.reduce(
+      (total,l)=>total+Number(l.leave_amount||0),0
+    );
+
+    res.json({
+      year,
+      entitlement,
+      taken,
+      remaining:entitlement-taken,
+      records:r.rows
+    });
+
+  }catch(err){
+    console.error(err);
+    res.status(500).json({
+      error:'Could not load annual leave'
+    });
+  }
+});
+
+
 app.post('/api/manager/login',async(req,res)=>{let email=String(req.body.email||'').trim().toLowerCase(),r=await q(`SELECT * FROM manager_users WHERE email=$1 AND is_active=TRUE`,[email]);if(!r.rows.length||!(await bcrypt.compare(String(req.body.password||''),r.rows[0].password_hash)))return res.status(401).json({error:'Incorrect email or password'});req.session.managerId=r.rows[0].id;req.session.managerName=r.rows[0].name;res.json({ok:true,name:r.rows[0].name})});
 app.post('/api/manager/logout',(req,res)=>req.session.destroy(()=>res.json({ok:true})));app.get('/api/manager/session',(req,res)=>req.session.managerId?res.json({id:req.session.managerId,name:req.session.managerName}):res.status(401).json({error:'Not signed in'}));
 app.get('/api/manager/employees',manager,async(req,res)=>{
